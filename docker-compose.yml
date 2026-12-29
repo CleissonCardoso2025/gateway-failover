@@ -1,0 +1,85 @@
+services:
+  gateway-failover:
+    image: haproxy:2.8-alpine
+    restart: unless-stopped
+    # Não expor portas diretamente no host (evita conflito com a porta 443 do
+    # Traefik e impede acesso direto sem HTTPS à porta interna do HAProxy).
+    expose:
+      - "${HAPROXY_PORT:-8080}"
+    environment:
+      # Endereços de origem (IP:PORTA)
+      PRIMARY_SERVER: "${PRIMARY_SERVER:-45.166.71.164:9000}"
+      BACKUP_SERVER: "${BACKUP_SERVER:-191.242.71.164:9000}"
+
+      # Parâmetros de Failover e Health Check HTTP real (Camada 7)
+      HEALTH_CHECK_INTERVAL: "${HEALTH_CHECK_INTERVAL:-3s}"
+      FAIL_THRESHOLD: "${FAIL_THRESHOLD:-3}"
+      RECOVERY_THRESHOLD: "${RECOVERY_THRESHOLD:-2}"
+      HEALTH_CHECK_METHOD: "${HEALTH_CHECK_METHOD:-GET}"
+      HEALTH_CHECK_PATH: "${HEALTH_CHECK_PATH:-/health}"
+      HEALTH_CHECK_EXPECT_STATUS: "${HEALTH_CHECK_EXPECT_STATUS:-^200$}"
+      HEALTH_CHECK_HOST: "${HEALTH_CHECK_HOST:-localhost}"
+      HEALTH_CHECK_TIMEOUT: "${HEALTH_CHECK_TIMEOUT:-2s}"
+
+      # Segurança: obrigatório definir GATEWAY_API_KEY (fail-closed)
+      GATEWAY_API_KEY: "${GATEWAY_API_KEY:?Defina GATEWAY_API_KEY no arquivo .env ou nas variaveis do Dokploy}"
+
+      # Porta interna do HAProxy e Timeouts
+      HAPROXY_PORT: "${HAPROXY_PORT:-8080}"
+      TIMEOUT_CONNECT: "${TIMEOUT_CONNECT:-5s}"
+      TIMEOUT_CLIENT: "${TIMEOUT_CLIENT:-30s}"
+      TIMEOUT_SERVER: "${TIMEOUT_SERVER:-30s}"
+      TIMEOUT_HTTP_REQUEST: "${TIMEOUT_HTTP_REQUEST:-10s}"
+      TIMEOUT_HTTP_KEEP_ALIVE: "${TIMEOUT_HTTP_KEEP_ALIVE:-10s}"
+      TIMEOUT_QUEUE: "${TIMEOUT_QUEUE:-10s}"
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    # Hardening do container
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    # Limites leves de recursos para VPS
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+        reservations:
+          cpus: "0.10"
+          memory: 32M
+    # Healthcheck interno do container (somente loopback 127.0.0.1:8404)
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8404/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # Rotação de logs para não lotar o disco do VPS
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      - dokploy_proxy
+    # Labels do Traefik para publicação HTTPS automática na porta 443 via Dokploy.
+    # Caso prefira configurar o domínio pela aba "Domains" da UI do Dokploy,
+    # defina TRAEFIK_ENABLE=false no ambiente do serviço para evitar duplicidade.
+    labels:
+      - "traefik.enable=${TRAEFIK_ENABLE:-true}"
+      - "traefik.docker.network=${DOKPLOY_NETWORK:-dokploy-network}"
+      - "traefik.http.routers.gateway-${CLIENT_NAME:-polclinica-cuidar}.rule=Host(`${GATEWAY_DOMAIN:-gateway.polclinicacuidar.com.br}`)"
+      - "traefik.http.routers.gateway-${CLIENT_NAME:-polclinica-cuidar}.entrypoints=${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.gateway-${CLIENT_NAME:-polclinica-cuidar}.tls=true"
+      - "traefik.http.routers.gateway-${CLIENT_NAME:-polclinica-cuidar}.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.services.gateway-${CLIENT_NAME:-polclinica-cuidar}.loadbalancer.server.port=${HAPROXY_PORT:-8080}"
+
+networks:
+  dokploy_proxy:
+    # Rede externa do Traefik/Dokploy (confirmar com `docker network ls` no VPS)
+    name: ${DOKPLOY_NETWORK:-dokploy-network}
+    external: true
