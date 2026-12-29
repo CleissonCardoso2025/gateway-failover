@@ -88,6 +88,10 @@ git push -u origin main
 
 ## 3. Conectar o Repositório no Dokploy
 
+O repositório é compatível tanto com **Compose** (`docker-compose.yml`, recomendado) quanto com **Application** (`Dockerfile`):
+
+### Modo A: Compose (Recomendado)
+
 1. Acesse o painel web do **Dokploy**.
 2. Crie (ou abra) um Projeto, por exemplo: **Infraestrutura**.
 3. Clique em **Create Service** → selecione **Compose** (Docker Compose).
@@ -98,6 +102,15 @@ git push -u origin main
    - Branch: `main`.
    - Compose Path: `./docker-compose.yml`.
    - Clique em **Save**.
+
+### Modo B: Application (Build via `Dockerfile`)
+
+Caso você já tenha criado o serviço como **Application** no Dokploy:
+
+1. Na aba **General** → **Build Type**, selecione **Dockerfile** (`Dockerfile Path: Dockerfile`).
+2. Na aba **Environment**, informe `GATEWAY_API_KEY` e demais variáveis desejadas (ex.: `HEALTH_CHECK_PATH`, `HEALTH_CHECK_EXPECT_STATUS`).
+3. Na aba **Domains**, adicione o domínio `gateway.polclinicacuidar.com.br` apontando para a **Container Port `8080`** com **HTTPS (Let's Encrypt)** ativado.
+4. Clique em **Deploy**.
 
 ---
 
